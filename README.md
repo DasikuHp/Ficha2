@@ -19,7 +19,7 @@ Ficha2 es la segunda versión de una app de registro de jornada pensada para una
 
 Es un **prototipo**: no tiene servidor y los datos se guardan en el `localStorage` del navegador. Sirve para enseñar el flujo completo y validar la idea antes de montar un backend.
 
-<!-- VIDEO_DEMO -->
+https://github.com/user-attachments/assets/abcdcb90-cd13-44aa-9e6d-86bfc927fe38
 
 <sub>Aceptar el aviso de privacidad, fichar como empleado, salir y entrar como administradora para ver calendario, planning, registros, alertas y auditoría.</sub>
 
