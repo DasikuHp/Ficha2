@@ -1,9 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Clock, LogOut, Users, BarChart2, Shield,
-  Coffee, Plus, Trash2, Edit3, Download, X, Check, AlertCircle,
-  Menu, Lock, Wifi, WifiOff, Calendar, ClipboardList,
-  Bell, RefreshCw, CheckCircle, Search, Pause, Play, Save, Key, FileJson, CalendarDays
+  Coffee, Trash2, X,
+  Menu, Wifi, WifiOff, ClipboardList,
+  Bell, Save, FileJson, CalendarDays
 } from "lucide-react";
 
 // ─────────────────────────────────────────────────────────────
@@ -19,13 +19,11 @@ const fmtDuration = (ms) => {
   const m = Math.floor((ms % 3600000) / 60000);
   return `${h}h ${m.toString().padStart(2, "0")}m`;
 };
+// Web Crypto solo existe en contextos seguros (https o localhost). Sin él no se
+// inventa un hash: mejor fallar que guardar una "firma" que no comprueba nada.
 async function sha256(str) {
-  try {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
-    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  } catch {
-    return Math.random().toString(36).substr(2, 64);
-  }
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 const initials = (name) => name.split(" ").map((n) => n[0]).join("").substr(0, 2).toUpperCase();
 
@@ -76,10 +74,10 @@ const SEED_USERS = [
     adminPinHash: "9af15b336e6a9619928537df30b2e6a2376569fcf9d7e773eccede65606529a0", // 0000
     nfcId: "NFC_ADMIN", horasContrato: 40, turnoEntrada: "08:00", turnoSalida: "16:00", createdAt: Date.now() - 45 * 86400000 },
   { id: "u_emp1", name: "Carlos Martínez", role: "employee", active: true, position: "Barista",
-    pinHash: "b7a875fc1ea228b9061041b7cec4bd3c52ab3ce3bab91b850e73faa9f0190ce9", // 5678
+    pinHash: "f8638b979b2f4f793ddb6dbd197e0ee25a7a6ea32b0ae22f5e3c5d119d839e75", // 5678
     nfcId: "NFC_EMP1", horasContrato: 30, turnoEntrada: "09:00", turnoSalida: "15:00", createdAt: Date.now() - 30 * 86400000 },
   { id: "u_emp2", name: "Ana López", role: "employee", active: true, position: "Encargada",
-    pinHash: "47b11d94f275bd7b2ec91d293149edbb71337ed19c833d7b9ea325f6966f91d9", // 9012
+    pinHash: "8cce10345c5e1de90d277b9869465f5972b828afbbbfd7ef08b1d835eedee993", // 9012
     nfcId: "NFC_EMP2", horasContrato: 20, turnoEntrada: "16:00", turnoSalida: "20:00", createdAt: Date.now() - 20 * 86400000 },
 ];
 
@@ -102,7 +100,9 @@ function getInitialData() {
       parsed.planning = {};
       return parsed;
     }
-  } catch {}
+  } catch {
+    // Datos corruptos en localStorage: se empieza de cero con los de ejemplo.
+  }
   return { users: SEED_USERS, records: [], logs: [], alerts: [], planning: {}, rgpdAccepted: false };
 }
 
@@ -118,7 +118,7 @@ export default function App() {
   const [adminTab, setAdminTab] = useState("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState(null);
-  const [clock, setClock] = useState(Date.now());
+  const [clock, setClock] = useState(() => Date.now());
   const [authSecondary, setAuthSecondary] = useState({ active: false, targetTab: null });
 
   // Live clock
@@ -193,7 +193,6 @@ export default function App() {
 
   useEffect(() => {
     if (page === "employee" || page === "admin") {
-      setNetOk(null);
       const t = setTimeout(() => { setMyIp("192.168.1.15"); setNetOk(true); }, 1400);
       return () => clearTimeout(t);
     }
@@ -205,6 +204,7 @@ export default function App() {
   }, []);
 
   const handleLogin = (user) => {
+    setNetOk(null); // la comprobación de red (simulada) vuelve a empezar en cada sesión
     setMe(user);
     setPage(user.role === "admin" ? "admin" : "employee");
     addLog("LOGIN", user.id, user.id, null, null, "");
@@ -339,7 +339,7 @@ export default function App() {
 
       {page !== "rgpd" && (
         <footer style={{ padding: "16px", textAlign: "center", fontSize: 11, color: "#a89b88", background: "#efe8dd", marginTop: "auto" }}>
-          <strong>Protocolo de Incidencias:</strong> Si experimentas fallos en el registro, contacta inmediatamente con gerencia. Sistema de auditoría inmutable v3.0 (Cumplimiento RD-L 8/2019).
+          <strong>Prototipo de demostración:</strong> los datos se guardan solo en este navegador (localStorage).
         </footer>
       )}
     </div>
@@ -351,14 +351,13 @@ export default function App() {
 // ─────────────────────────────────────────────────────────────
 function SecondaryPinAuth({ onVerify, onCancel }) {
   const [pin, setPin] = useState("");
-  const handlePad = (n) => { if (pin.length < 4) setPin(p => p + n); };
+  const handlePad = (n) => {
+    if (pin.length >= 4) return;
+    const next = pin + n;
+    setPin(next);
+    if (next.length === 4) onVerify(next);
+  };
   const handleDelete = () => setPin(p => p.slice(0, -1));
-
-  useEffect(() => {
-    if (pin.length === 4) onVerify(pin);
-  }, [pin]);
-
-  const isDemo = localStorage.getItem("orxateria_demo_mode") === "true";
 
   return (
     <div style={{ textAlign: "center" }}>
@@ -379,7 +378,6 @@ function SecondaryPinAuth({ onVerify, onCancel }) {
         <button onClick={() => handlePad(0)} style={{ padding: 16, fontSize: 24, borderRadius: 12, border: "1px solid #e0d5c5", background: "#fff", cursor: "pointer" }}>0</button>
         <button onClick={handleDelete} style={{ padding: 16, fontSize: 20, borderRadius: 12, border: "none", background: "#fef2f2", color: "#b91c1c", cursor: "pointer" }}>⌫</button>
       </div>
-      {isDemo && <p style={{ fontSize: 10, color: "#a89b88", marginTop: 16 }}>Demo: consulta el README</p>}
     </div>
   );
 }
@@ -406,8 +404,15 @@ function LoginScreen({ users, onLogin, showToast }) {
     }
   };
 
+  const press = (n) => {
+    if (pin.length >= 4) return;
+    const next = pin + n;
+    setPin(next);
+    if (next.length === 4) checkPin(next);
+  };
+
+  // Si alguien deja el PIN a medias, se borra a los 5 segundos.
   useEffect(() => {
-    if (pin.length === 4) checkPin(pin);
     const t = setTimeout(() => { if (pin.length > 0 && pin.length < 4) setPin(""); }, 5000);
     return () => clearTimeout(t);
   }, [pin]);
@@ -442,10 +447,10 @@ function LoginScreen({ users, onLogin, showToast }) {
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
             {[1,2,3,4,5,6,7,8,9].map(n => (
-              <button key={n} onClick={() => { if(pin.length < 4) setPin(p => p + n) }} style={{ padding: 16, fontSize: 24, borderRadius: 12, border: "1px solid #e0d5c5", background: "#fff", cursor: "pointer" }}>{n}</button>
+              <button key={n} onClick={() => press(n)} style={{ padding: 16, fontSize: 24, borderRadius: 12, border: "1px solid #e0d5c5", background: "#fff", cursor: "pointer" }}>{n}</button>
             ))}
             <button onClick={() => setPin("")} style={{ padding: 16, fontSize: 14, borderRadius: 12, border: "none", background: "transparent", cursor: "pointer", color: "#c17d2e" }}>Borrar</button>
-            <button onClick={() => { if(pin.length < 4) setPin(p => p + 0) }} style={{ padding: 16, fontSize: 24, borderRadius: 12, border: "1px solid #e0d5c5", background: "#fff", cursor: "pointer" }}>0</button>
+            <button onClick={() => press(0)} style={{ padding: 16, fontSize: 24, borderRadius: 12, border: "1px solid #e0d5c5", background: "#fff", cursor: "pointer" }}>0</button>
             <button onClick={() => setPin(p => p.slice(0, -1))} style={{ padding: 16, fontSize: 20, borderRadius: 12, border: "none", background: "#fef2f2", color: "#b91c1c", cursor: "pointer" }}>⌫</button>
           </div>
 
@@ -454,7 +459,7 @@ function LoginScreen({ users, onLogin, showToast }) {
               <Wifi size={18} /> Fichar con NFC
             </button>
           </div>
-          <div style={{ marginTop: 16, fontSize: 11, color: "#9c7a50" }}>Demos: Admin 1234, Emp 5678</div>
+          <div style={{ marginTop: 16, fontSize: 11, color: "#9c7a50" }}>Demo · admin 1234 (PIN admin 0000) · empleados 5678 y 9012</div>
         </div>
       </div>
 
@@ -719,7 +724,7 @@ function CalendarTab({ records, user }) {
 // ─────────────────────────────────────────────────────────────
 // ADMIN VIEW
 // ─────────────────────────────────────────────────────────────
-function AdminView({ me, data, setData, netOk, myIp, addLog, onClockInOut, onLogout, tab, setTab, sidebarOpen, setSidebarOpen, showToast, clock }) {
+function AdminView({ me, data, setData, netOk, myIp, addLog, onClockInOut, onLogout, tab, setTab, setSidebarOpen, showToast, clock }) {
   const tabs = [
     { id: "dashboard", icon: <BarChart2 size={18} />, label: "Panel" },
     { id: "clock", icon: <Clock size={18} />, label: "Mi fichaje" },
@@ -759,7 +764,7 @@ function AdminView({ me, data, setData, netOk, myIp, addLog, onClockInOut, onLog
         </div>
 
         <div style={{ padding: 24, maxWidth: 1000, margin: "0 auto", width: "100%" }}>
-          {tab === "dashboard" && <AdminDashboard data={data} />}
+          {tab === "dashboard" && <AdminDashboard data={data} clock={clock} />}
           {tab === "clock" && <EmployeeView me={me} data={data} netOk={netOk} myIp={myIp} onClockInOut={onClockInOut} onLogout={onLogout} clock={clock} />}
           {tab === "calendar" && <AdminCalendarView data={data} />}
           {tab === "planning" && <PlanningPanel data={data} setData={setData} addLog={addLog} showToast={showToast} me={me} />}
@@ -776,7 +781,7 @@ function AdminView({ me, data, setData, netOk, myIp, addLog, onClockInOut, onLog
 // ─────────────────────────────────────────────────────────────
 // ADMIN COMPONENTS
 // ─────────────────────────────────────────────────────────────
-function AdminDashboard({ data }) {
+function AdminDashboard({ data, clock }) {
   return (
     <div>
       <h1 style={{ fontSize: 24, fontWeight: 700, color: "#1a0a00", marginBottom: 24 }}>Panel de Control</h1>
@@ -787,7 +792,7 @@ function AdminDashboard({ data }) {
         </div>
         <div className="card" style={{ padding: 20 }}>
            <h3 style={{ fontSize: 13, color: "#9c7a50", textTransform: "uppercase" }}>Registros Hoy</h3>
-           <p style={{ fontSize: 32, fontWeight: 700, color: "#1a0a00" }}>{data.records.filter(r => isSameDay(r.ts, Date.now())).length}</p>
+           <p style={{ fontSize: 32, fontWeight: 700, color: "#1a0a00" }}>{data.records.filter(r => isSameDay(r.ts, clock)).length}</p>
         </div>
         <div className="card" style={{ padding: 20 }}>
            <h3 style={{ fontSize: 13, color: "#9c7a50", textTransform: "uppercase" }}>Alertas Pendientes</h3>
@@ -883,7 +888,7 @@ function PlanningPanel({ data, setData, addLog, showToast, me }) {
   );
 }
 
-function EmployeesPanel({ data, setData, addLog, showToast, me }) {
+function EmployeesPanel({ data }) {
   // Simple view
   return (
     <div>
@@ -981,7 +986,7 @@ function AlertsPanel({ data, setData }) {
   );
 }
 
-function AuditPanel({ data, setData, me }) {
+function AuditPanel({ data, setData }) {
   const purgeOld = async () => {
     if(confirm("¿Seguro que deseas purgar los registros de hace más de 4 años? Esta acción no se puede deshacer.")) {
       const limit = Date.now() - (4 * 365 * 24 * 60 * 60 * 1000);
